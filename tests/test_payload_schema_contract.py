@@ -1,0 +1,111 @@
+"""Ownership and canonical ordering guarantees for payload-schema metadata."""
+
+import pytest
+
+from chronos.engine import SimulationEngine
+from chronos.event_log import (
+    EventInput,
+    EventLog,
+    EventLogError,
+    PayloadSchema,
+    event_log_from_json,
+    event_log_to_json,
+)
+
+
+def _capture(
+    schemas: dict[str, PayloadSchema],
+    *,
+    amount: int | float = 5,
+) -> EventLog:
+    engine = SimulationEngine("payload-schema-contract")
+
+    def record(event, simulation):
+        simulation.state["amount"] = event.payload["amount"]
+
+    engine.register("record", record)
+    inputs = (EventInput(1, "record", {"amount": amount}),)
+    for item in inputs:
+        engine.schedule(item.time, item.event_type, item.payload)
+    engine.run()
+    return EventLog.capture(engine, inputs, payload_schemas=schemas)
+
+
+def _registry(*, reverse: bool = False) -> dict[str, PayloadSchema]:
+    entries = [
+        (
+            "record",
+            PayloadSchema(
+                required={"amount": "integer"},
+                optional={"note": "string"},
+            ),
+        ),
+        (
+            "z-unused",
+            PayloadSchema(required={"zeta": "string", "alpha": "integer"}),
+        ),
+        (
+            "a-unused",
+            PayloadSchema(optional={"zeta": "boolean", "alpha": "number"}),
+        ),
+    ]
+    if reverse:
+        entries.reverse()
+    return dict(entries)
+
+
+def test_payload_schema_snapshots_and_exposes_read_only_property_maps():
+    required = {"amount": "integer"}
+    optional = {"note": "string"}
+    schema = PayloadSchema(required=required, optional=optional)
+
+    required["amount"] = "string"
+    required["later"] = "boolean"
+    optional.clear()
+
+    assert dict(schema.required) == {"amount": "integer"}
+    assert dict(schema.optional) == {"note": "string"}
+    with pytest.raises(TypeError):
+        schema.required["amount"] = "string"
+    with pytest.raises(TypeError):
+        schema.optional["later"] = "boolean"
+
+
+def test_event_log_snapshots_registry_and_serializes_schema_order_deterministically():
+    registry = _registry()
+    log = _capture(registry)
+    encoded = event_log_to_json(log)
+
+    registry.clear()
+    registry["replacement"] = PayloadSchema(required={"value": "null"})
+
+    assert "record" in log.payload_schemas
+    assert "replacement" not in log.payload_schemas
+    assert event_log_to_json(log) == encoded
+    with pytest.raises(TypeError):
+        log.payload_schemas["replacement"] = PayloadSchema()
+
+    reversed_log = _capture(_registry(reverse=True))
+    assert event_log_to_json(reversed_log) == encoded
+
+    parsed = event_log_from_json(encoded)
+    assert event_log_to_json(parsed) == encoded
+    assert parsed.payload_schemas == log.payload_schemas
+
+
+def test_number_payload_schema_accepts_floats_but_rejects_booleans():
+    schemas = {"record": PayloadSchema(required={"amount": "number"})}
+    valid = _capture(schemas, amount=5.5)
+    encoded = event_log_to_json(valid)
+    assert event_log_to_json(event_log_from_json(encoded)) == encoded
+
+    invalid_input = EventInput(1, "record", {"amount": True})
+    invalid = EventLog(
+        valid.timeline_id,
+        (invalid_input,),
+        valid.events,
+        valid.final_state_digest,
+        payload_schemas=schemas,
+    )
+    with pytest.raises(EventLogError, match="must be number"):
+        event_log_to_json(invalid)
