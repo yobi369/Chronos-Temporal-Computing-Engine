@@ -48,6 +48,8 @@ Event payload contracts are separate from canonicalization. Event-log v2 introdu
 
 The registry is intentionally a small object-validation contract, not a full JSON Schema engine. The machine-readable envelope schemas are in [`docs/schemas/`](schemas/README.md); runtime validation remains authoritative for payload values, event causality, history consistency, and replay.
 
+The payload registry also has a deterministic metadata representation. Event-type entries are ordered before serialization, each `PayloadSchema` snapshots and sorts its required/optional property maps at construction, and Canonical JSON v1 sorts object keys throughout the resulting document. The schema maps exposed by `PayloadSchema` and the registry exposed by `EventLog` are read-only mappings. Mutating the dictionaries originally supplied to either constructor does not rewrite the captured schema metadata. This guarantee concerns schema metadata; ownership of event payloads and state values is a separate record-level contract.
+
 ## Reproducibility boundary
 
 A matching state digest means the tested handler implementation reproduced the same canonical state bytes for the recorded inputs and execution history. It does not guarantee identical behavior across arbitrary Python implementations, dependency versions, external services, operating systems, or hidden process state. Record or control random seeds, wall-clock values, network responses, environment variables, files, and other external effects as explicit experiment inputs.
