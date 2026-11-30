@@ -111,7 +111,6 @@ def test_number_payload_schema_accepts_floats_but_rejects_booleans():
         event_log_to_json(invalid)
 
 
-
 def test_payload_schema_parser_rejects_duplicate_nested_property_keys():
     log = _capture({"record": PayloadSchema(required={"amount": "integer"})})
     encoded = event_log_to_json(log)
