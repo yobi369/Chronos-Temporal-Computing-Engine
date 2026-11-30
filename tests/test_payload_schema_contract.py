@@ -109,3 +109,50 @@ def test_number_payload_schema_accepts_floats_but_rejects_booleans():
     )
     with pytest.raises(EventLogError, match="must be number"):
         event_log_to_json(invalid)
+
+
+
+def test_payload_schema_parser_rejects_duplicate_nested_property_keys():
+    log = _capture({"record": PayloadSchema(required={"amount": "integer"})})
+    encoded = event_log_to_json(log)
+    duplicate = encoded.replace(
+        '"required":{"amount":"integer"}',
+        '"required":{"amount":"integer","amount":"string"}',
+        1,
+    )
+
+    assert duplicate != encoded
+    with pytest.raises(EventLogError, match="duplicate JSON object key: amount"):
+        event_log_from_json(duplicate)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda schema: schema.update({"unexpected": True}),
+            "payload_schemas.*exactly",
+        ),
+        (
+            lambda schema: schema.update({"allow_additional_properties": 1}),
+            "allow_additional_properties must be a boolean",
+        ),
+        (
+            lambda schema: schema["required"].update({"amount": "decimal"}),
+            "unsupported payload type",
+        ),
+        (
+            lambda schema: schema["optional"].update({"amount": "number"}),
+            "payload properties cannot be both required and optional",
+        ),
+    ],
+)
+def test_payload_schema_parser_rejects_malformed_registry_entries(mutate, message):
+    import json
+
+    log = _capture({"record": PayloadSchema(required={"amount": "integer"})})
+    document = json.loads(event_log_to_json(log))
+    mutate(document["payload_schemas"]["record"])
+
+    with pytest.raises(EventLogError, match=message):
+        event_log_from_json(json.dumps(document))
