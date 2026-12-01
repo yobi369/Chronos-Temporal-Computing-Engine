@@ -1,5 +1,7 @@
 """Ownership and canonical ordering guarantees for payload-schema metadata."""
 
+from typing import Any
+
 import pytest
 
 from chronos.engine import SimulationEngine
@@ -16,7 +18,7 @@ from chronos.event_log import (
 def _capture(
     schemas: dict[str, PayloadSchema],
     *,
-    amount: int | float = 5,
+    amount: Any = 5,
 ) -> EventLog:
     engine = SimulationEngine("payload-schema-contract")
 
@@ -123,6 +125,33 @@ def test_payload_schema_parser_rejects_duplicate_nested_property_keys():
     assert duplicate != encoded
     with pytest.raises(EventLogError, match="duplicate JSON object key: amount"):
         event_log_from_json(duplicate)
+
+
+def test_event_log_parser_rejects_duplicate_keys_inside_payload_values():
+    log = _capture(
+        {"record": PayloadSchema(required={"amount": "object"})},
+        amount={"nested": "value"},
+    )
+    encoded = event_log_to_json(log)
+    duplicate = encoded.replace(
+        '"amount":{"nested":"value"}',
+        '"amount":{"nested":"value","nested":"tampered"}',
+        1,
+    )
+
+    assert duplicate != encoded
+    with pytest.raises(EventLogError, match="duplicate JSON object key: nested"):
+        event_log_from_json(duplicate)
+
+
+def test_event_log_parser_normalizes_excessive_json_nesting():
+    source = '{"nested":' + "[" * 2_000 + "0" + "]" * 2_000 + "}"
+
+    with pytest.raises(
+        EventLogError,
+        match="event-log JSON exceeds the supported nesting depth",
+    ):
+        event_log_from_json(source)
 
 
 @pytest.mark.parametrize(
