@@ -85,7 +85,7 @@ The test suite includes exact canonical serialization fixtures for schema v1 (wi
 
 ## Persistence limits
 
-The writer stores to a temporary file in the destination directory, flushes and fsyncs that file, then atomically replaces the target. A failed replacement leaves the previous target intact and removes the temporary file. The reader enforces a configurable byte limit before parsing. This is a local single-writer file operation, not a multi-writer database, distributed event store, signed audit log, or general power-loss durability guarantee. Filesystem and storage-controller behavior still require deployment-specific testing.
+The writer stores to a temporary file in the destination directory, flushes and fsyncs that file, then atomically replaces the target. A failed replacement leaves the previous target intact and removes the temporary file. The `read_event_log` file API enforces a configurable byte limit (16 MiB by default) before parsing. The lower-level `event_log_from_json` API accepts an already-loaded string and does not impose a byte limit; callers that pass untrusted strings directly must bound their input before calling it. JSON decoder recursion overflow is normalized to `EventLogError`, and duplicate object keys and non-standard numeric constants are rejected. This is a local single-writer file operation, not a multi-writer database, distributed event store, signed audit log, or general power-loss durability guarantee. Filesystem and storage-controller behavior still require deployment-specific testing.
 
 ## Verification boundary
 
