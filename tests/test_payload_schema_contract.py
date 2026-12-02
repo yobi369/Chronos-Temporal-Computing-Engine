@@ -145,8 +145,16 @@ def test_event_log_parser_rejects_duplicate_keys_inside_payload_values():
 
 
 def test_event_log_parser_normalizes_excessive_json_nesting():
-    source = '{"nested":' + "[" * 2_000 + "0" + "]" * 2_000 + "}"
+    log = _capture({"record": PayloadSchema(required={"amount": "integer"})})
+    encoded = event_log_to_json(log)
+    nested = "[" * 2_000 + "0" + "]" * 2_000
+    source = encoded.replace(
+        '"initial_state":{}',
+        f'"initial_state":{{"nested":{nested}}}',
+        1,
+    )
 
+    assert source != encoded
     with pytest.raises(
         EventLogError,
         match="event-log JSON exceeds the supported nesting depth",
