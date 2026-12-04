@@ -2,6 +2,8 @@ import json
 
 import pytest
 
+from chronos import state_digest
+
 from chronos.engine import SimulationEngine
 from chronos.event_log import (
     EventInput,
@@ -124,4 +126,7 @@ def test_v1_to_v3_migration_chain_requires_original_state_and_replays():
     assert version_3.schema_version == 3
     assert version_3.initial_state == {"balance": 10}
     assert event_log_from_json(event_log_to_json(version_3)) == version_3
-    assert replay_event_log(version_3, {"credit": credit}).state == engine.state
+    replayed = replay_event_log(version_3, {"credit": credit})
+    assert replayed.state == engine.state
+    assert state_digest(replayed.state) == version_3.final_state_digest
+    assert state_digest(engine.state) == version_3.final_state_digest
