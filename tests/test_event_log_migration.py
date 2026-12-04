@@ -2,6 +2,8 @@ import json
 
 import pytest
 
+from chronos import state_digest
+
 from chronos.engine import SimulationEngine
 from chronos.event_log import (
     EventInput,
@@ -87,3 +89,44 @@ def test_migration_rejects_non_v1_input():
 def test_migration_rejects_non_event_log_input():
     with pytest.raises(TypeError, match="EventLog"):
         migrate_event_log_v1_to_v2(None)
+
+
+def test_v1_to_v3_migration_chain_requires_original_state_and_replays():
+    from chronos.event_log import replay_event_log
+    from chronos.event_log_migration import migrate_event_log_v2_to_v3
+
+    engine = SimulationEngine("v1-to-v3-migration")
+    engine.state = {"balance": 10}
+
+    def credit(event, simulation):
+        simulation.state["balance"] += event.payload["amount"]
+
+    engine.register("credit", credit)
+    inputs = (EventInput(2, "credit", {"amount": 7}),)
+    for item in inputs:
+        engine.schedule(item.time, item.event_type, item.payload)
+    engine.run()
+
+    captured = EventLog.capture(engine, inputs)
+    document = json.loads(event_log_to_json(captured))
+    document["schema_version"] = 1
+    document.pop("payload_schemas")
+    document.pop("initial_state")
+    legacy = event_log_from_json(json.dumps(document))
+    original_bytes = event_log_to_json(legacy)
+
+    version_2 = migrate_event_log_v1_to_v2(legacy)
+    version_3 = migrate_event_log_v2_to_v3(
+        version_2,
+        initial_state={"balance": 10},
+    )
+
+    assert event_log_to_json(legacy) == original_bytes
+    assert version_2.schema_version == 2
+    assert version_3.schema_version == 3
+    assert version_3.initial_state == {"balance": 10}
+    assert event_log_from_json(event_log_to_json(version_3)) == version_3
+    replayed = replay_event_log(version_3, {"credit": credit})
+    assert replayed.state == engine.state
+    assert state_digest(replayed.state) == version_3.final_state_digest
+    assert state_digest(engine.state) == version_3.final_state_digest
