@@ -54,7 +54,7 @@ ruff check .
 mypy src
 pytest --cov=chronos --cov-report=term-missing --cov-fail-under=70
 python scripts/verify_distributions.py
-python benchmarks/run_benchmarks.py --events 100 --warmups 0 --repeats 3 --output /tmp/chronos-benchmark.json
+python benchmarks/run_benchmarks.py --events 100 --warmups 0 --repeats 3
 python benchmarks/reproduce_matrix.py
 ```
 
